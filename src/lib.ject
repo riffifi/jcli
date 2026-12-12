@@ -1,0 +1,154 @@
+fn valid_name(name)
+    let chars = split(name, "")
+    if len(chars) == 0 or not (chars[0] in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") then
+        return false
+    end
+    for ch in chars do
+        if not (ch in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") then
+            return false
+        end
+    end
+    return true
+end
+
+fn compile(options)
+    if type_of(options) != "array" then
+        throw "jcli: options must be an array"
+    end
+    let index = {}
+    let defaults = {}
+    for option in options do
+        if type_of(option) != "dictionary" or not has_key(option, "name") or type_of(option.name) != "string" or not valid_name(option.name) then
+            throw "jcli: invalid long option name"
+        end
+        let name = option.name
+        let kind = "flag"
+        if has_key(option, "kind") then
+            kind = option.kind
+        end
+        if kind != "flag" and kind != "value" then
+            throw "jcli: option $name must have kind flag or value"
+        end
+        let long = "--" + name
+        if has_key(index, long) then
+            throw "jcli: duplicate option $long"
+        end
+        let spec = {name: name, kind: kind, short: "", help: ""}
+        if has_key(option, "help") then
+            if type_of(option.help) != "string" then
+                throw "jcli: help must be a string"
+            end
+            spec.help = option.help
+        end
+        if has_key(option, "short") then
+            if type_of(option.short) != "string" or len(split(option.short, "")) != 1 or not valid_name(option.short) then
+                throw "jcli: invalid short option for $long"
+            end
+            let short = "-" + option.short
+            if has_key(index, short) then
+                throw "jcli: duplicate option $short"
+            end
+            spec.short = short
+            index[short] = spec
+        end
+        index[long] = spec
+        if kind == "flag" then
+            defaults[name] = false
+        else
+            defaults[name] = nil
+        end
+        if has_key(option, "default") then
+            if (kind == "flag" and type_of(option.default) != "boolean") or (kind == "value" and option.default != nil and type_of(option.default) != "string") then
+                throw "jcli: invalid default for $long"
+            end
+            defaults[name] = option.default
+        end
+    end
+    return {index: index, defaults: defaults}
+end
+
+fn starts_option(arg)
+    return len(arg) > 1 and char_at(arg, 0) == "-"
+end
+
+export fn parse(args, options)
+    if type_of(args) != "array" then
+        throw "jcli: arguments must be an array"
+    end
+    for arg in args do
+        if type_of(arg) != "string" then
+            throw "jcli: arguments must be strings"
+        end
+    end
+    let schema = compile(options)
+    let values = schema.defaults
+    let seen = {}
+    let positionals = []
+    let i = 0
+    let literal = false
+    while i < len(args) do
+        let arg = args[i]
+        if literal then
+            positionals.push(arg)
+        elseif arg == "--" then
+            literal = true
+        elseif starts_option(arg) then
+            let parts = split(arg, "=")
+            let key = parts[0]
+            if not has_key(schema.index, key) then
+                throw "jcli: unknown option $key"
+            end
+            let spec = schema.index[key]
+            let name = spec.name
+            if has_key(seen, name) then
+                throw "jcli: repeated option $key"
+            end
+            seen[name] = true
+            if spec.kind == "flag" then
+                if len(parts) != 1 then
+                    throw "jcli: flag $key does not take a value"
+                end
+                values[name] = true
+            elseif len(parts) > 1 then
+                values[name] = substring(arg, len(key) + 1, len(arg))
+            else
+                if i + 1 >= len(args) or starts_option(args[i + 1]) then
+                    throw "jcli: missing value for $key (use $key=VALUE for values beginning with a dash)"
+                end
+                i = i + 1
+                values[name] = args[i]
+            end
+        else
+            positionals.push(arg)
+        end
+        i = i + 1
+    end
+    return {options: values, positionals: positionals}
+end
+
+export fn usage(command, options, positional_hint="")
+    let schema = compile(options)
+    let header = "Usage: " + command
+    if len(options) > 0 then
+        header = header + " [options]"
+    end
+    if positional_hint != "" then
+        header = header + " " + positional_hint
+    end
+    let lines = [header]
+    for option in options do
+        let spec = schema.index["--" + option.name]
+        let label = "--" + spec.name
+        if spec.short != "" then
+            label = spec.short + ", " + label
+        end
+        if spec.kind == "value" then
+            label = label + " VALUE"
+        end
+        if spec.help != "" then
+            label = label + "  " + spec.help
+        end
+        lines.push("  " + label)
+    end
+    return join(lines, "\n")
+end
