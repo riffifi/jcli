@@ -1,0 +1,28 @@
+import "../src/lib.ject" as cli
+
+let schema = [
+    {name: "verbose", short: "v", help: "Print more"},
+    {name: "output", short: "o", kind: "value", default: "out.csv"}
+]
+let defaults = cli.parse([], schema)
+assert(defaults.options.verbose == false)
+assert(defaults.options.output == "out.csv")
+assert(defaults.positionals == [])
+let result = cli.parse(["input.csv", "-v", "--output=a=b💡", "--", "-dash"], schema)
+assert(result.options.verbose)
+assert(result.options.output == "a=b💡")
+assert(result.positionals == ["input.csv", "-dash"])
+assert(cli.parse(["-o", "file.csv", "-"], schema).positionals == ["-"])
+assert(cli.parse(["--output="], schema).options.output == "")
+assert(cli.parse(["-o=-2"], schema).options.output == "-2")
+assert("-v, --verbose  Print more" in cli.usage("demo", schema, "INPUT"))
+let bad = 0
+for args in [["--missing"], ["-o"], ["-o", "-v"], ["-v", "--verbose"], ["-v=yes"]] do
+    try
+        cli.parse(args, schema)
+    catch e
+        assert("jcli:" in to_string(e))
+        bad = bad + 1
+    end
+end
+assert(bad == 5)
