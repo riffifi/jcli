@@ -1,6 +1,13 @@
 # jcli 0.1.0
 
-[Download the standalone source, tests, and examples](jcli-0.1.0.zip). Unpack the ZIP first and run the commands below from that folder.
+## Install from GitHub
+
+From a Ject 1.0 application directory:
+
+```sh
+ject add jcli --git https://github.com/riffifi/jcli --branch main
+ject install --locked
+```
 
 A source-only command-line argument parser for Ject 1.0.
 
