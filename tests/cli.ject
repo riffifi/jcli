@@ -26,3 +26,32 @@ for args in [["--missing"], ["-o"], ["-o", "-v"], ["-v", "--verbose"], ["-v=yes"
     end
 end
 assert(bad == 5)
+
+let default_tags = ["base"]
+let tag_spec = [{name: "tag", short: "t", kind: "multi", default: default_tags}]
+assert(cli.parse([], tag_spec).options.tag == ["base"])
+assert(cli.parse(["--tag", "one", "-t=two", "--tag=-three", "--tag=x=y", "--", "--tag"], tag_spec) == {
+    options: {tag: ["one", "two", "-three", "x=y"]},
+    positionals: ["--tag"]
+})
+let mutable_result = cli.parse([], tag_spec)
+mutable_result.options.tag.push("later")
+assert(default_tags == ["base"])
+assert(cli.parse([], [{name: "tag", kind: "multi"}]).options.tag == [])
+assert("VALUE (repeatable)" in cli.usage("app", tag_spec))
+let multi_errors = 0
+for bad_default in ["bad", [42]] do
+    try
+        cli.parse([], [{name: "tag", kind: "multi", default: bad_default}])
+    catch e
+        assert("invalid default" in to_string(e))
+        multi_errors = multi_errors + 1
+    end
+end
+try
+    cli.parse(["--tag", "--"], tag_spec)
+catch e
+    assert("missing value" in to_string(e))
+    multi_errors = multi_errors + 1
+end
+assert(multi_errors == 3)
