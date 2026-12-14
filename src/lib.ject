@@ -26,8 +26,8 @@ fn compile(options)
         if has_key(option, "kind") then
             kind = option.kind
         end
-        if kind != "flag" and kind != "value" then
-            throw "jcli: option $name must have kind flag or value"
+        if kind != "flag" and kind != "value" and kind != "multi" then
+            throw "jcli: option $name must have kind flag, value, or multi"
         end
         let long = "--" + name
         if has_key(index, long) then
@@ -54,6 +54,8 @@ fn compile(options)
         index[long] = spec
         if kind == "flag" then
             defaults[name] = false
+        elseif kind == "multi" then
+            defaults[name] = []
         else
             defaults[name] = nil
         end
@@ -61,7 +63,19 @@ fn compile(options)
             if (kind == "flag" and type_of(option.default) != "boolean") or (kind == "value" and option.default != nil and type_of(option.default) != "string") then
                 throw "jcli: invalid default for $long"
             end
-            defaults[name] = option.default
+            if kind == "multi" then
+                if type_of(option.default) != "array" then
+                    throw "jcli: invalid default for $long"
+                end
+                for item in option.default do
+                    if type_of(item) != "string" then
+                        throw "jcli: invalid default for $long"
+                    end
+                    defaults[name].push(item)
+                end
+            else
+                defaults[name] = option.default
+            end
         end
     end
     return {index: index, defaults: defaults}
@@ -101,7 +115,11 @@ export fn parse(args, options)
             let spec = schema.index[key]
             let name = spec.name
             if has_key(seen, name) then
-                throw "jcli: repeated option $key"
+                if spec.kind != "multi" then
+                    throw "jcli: repeated option $key"
+                end
+            elseif spec.kind == "multi" then
+                values[name] = []
             end
             seen[name] = true
             if spec.kind == "flag" then
@@ -109,14 +127,22 @@ export fn parse(args, options)
                     throw "jcli: flag $key does not take a value"
                 end
                 values[name] = true
-            elseif len(parts) > 1 then
-                values[name] = substring(arg, len(key) + 1, len(arg))
             else
-                if i + 1 >= len(args) or starts_option(args[i + 1]) then
-                    throw "jcli: missing value for $key (use $key=VALUE for values beginning with a dash)"
+                let value = ""
+                if len(parts) > 1 then
+                    value = substring(arg, len(key) + 1, len(arg))
+                else
+                    if i + 1 >= len(args) or starts_option(args[i + 1]) then
+                        throw "jcli: missing value for $key (use $key=VALUE for values beginning with a dash)"
+                    end
+                    i = i + 1
+                    value = args[i]
                 end
-                i = i + 1
-                values[name] = args[i]
+                if spec.kind == "multi" then
+                    values[name].push(value)
+                else
+                    values[name] = value
+                end
             end
         else
             positionals.push(arg)
@@ -142,7 +168,9 @@ export fn usage(command, options, positional_hint="")
         if spec.short != "" then
             label = spec.short + ", " + label
         end
-        if spec.kind == "value" then
+        if spec.kind == "multi" then
+            label = label + " VALUE (repeatable)"
+        elseif spec.kind == "value" then
             label = label + " VALUE"
         end
         if spec.help != "" then
